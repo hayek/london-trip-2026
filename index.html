@@ -30,6 +30,11 @@ header p{margin:6px 0 0;opacity:.92;font-size:15px}
 .days button[aria-pressed=true]{background:#fff;color:#15171c}
 .days button.today::after{content:"today";display:block;font-size:11px;font-weight:600;color:var(--gold)}
 .days button[aria-pressed=true].today::after{color:#c8102e}
+/* which of the day's two plans is showing: the site's own, or the family sheet's */
+.views{display:flex;gap:4px;max-width:440px;margin:0 0 14px;padding:4px;border-radius:14px;background:var(--red2)}
+.views[hidden]{display:none}
+.views button{flex:1 1 0;min-height:44px;border:0;border-radius:10px;background:none;color:#fff;font-weight:600;font-size:15px}
+.views button[aria-pressed=true]{background:#fff;color:#15171c}
 
 main{max-width:1240px;margin:0 auto;display:grid}
 .mapwrap{position:relative;height:48vh;min-height:300px;border-bottom:1px solid var(--line)}
@@ -91,6 +96,9 @@ main{max-width:1240px;margin:0 auto;display:grid}
 .check{width:40px;height:40px;border-radius:50%;border:2px solid var(--line);background:var(--bg);font-size:18px;color:color-mix(in srgb,var(--mut) 45%,transparent);display:grid;place-items:center}
 .check[aria-pressed=true]{background:var(--green);border-color:var(--green);color:#fff}
 .grip{width:40px;height:32px;display:grid;place-items:center;font-size:18px;color:var(--mut);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;border-radius:8px}
+.who{display:inline-flex;align-items:center;gap:5px}
+.who i{flex:none;width:9px;height:9px;border-radius:50%;background:var(--ink)}
+.who i.fam{background:#febf53}.who i.oth{background:light-dark(#9900ff,#b866ff)}
 .chip{font-size:12px;font-weight:600;border-radius:999px;padding:2px 8px;line-height:1.4}
 .chip.booked{background:var(--green);color:#fff}
 .chip.book{background:var(--gold);color:#15171c}
@@ -137,6 +145,7 @@ ol.dragging .leg{opacity:.25}
     <h1>London, 22–28 December</h1>
     <p>Home base: the Kula apartment on Maiden Lane. Grandparents, and the brother and his wife, are at the Radisson Blu on Leicester Square, 8 minutes' walk away.</p>
     <nav class="days" id="days" aria-label="Days"></nav>
+    <div class="views" id="views" role="group" aria-label="Which plan to show for this day"><button data-v="plan">Amir's plan</button><button data-v="sheet">Family sheet</button></div>
   </div>
 </header>
 <main>
@@ -149,11 +158,15 @@ ol.dragging .leg{opacity:.25}
 </main>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js"></script>
-<script src="plan.js?v=9"></script>
+<script src="plan.js?v=10"></script>
 <script src="config.js?v=9"></script>
 <script>
 {
 const P=window.P,D=window.D;
+// the family sheet's version of each day; its own id keeps its order and ticks apart from the plan's
+const SHEET=Object.fromEntries(D.filter(d=>window.SHEET&&window.SHEET[d.id]).map(d=>[d.id,{...window.SHEET[d.id],id:d.id+"~sheet",date:d.date,sheet:true,
+ notes:[["","From the family's London 2026 sheet, as it was on 23 December. Later changes to the sheet don't show here."]]}]));
+const WHO={fam:"Family 4",oth:"Grandparents, brother + wife",all:"All 8"};
 
 // ---------- helpers ----------
 const hav=(a,b)=>{const R=6371000,r=Math.PI/180,dl=(b[0]-a[0])*r,dn=(b[1]-a[1])*r,x=Math.sin(dl/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(x))};
@@ -223,10 +236,12 @@ function stopsOf(day){
  return out;
 }
 function legs(day){
- const list=stopsOf(day);let prev=null;const out=[];let n=0;
+ const list=stopsOf(day);let prev=null,last=null;const out=[],at={fam:null,oth:null};let n=0;
  for(const s of list){
   const pl=s.p?P[s.p]:null;let from=null,branch=false;
-  if(s.branch){from=P[s.branch];branch=true}else from=prev;
+  if(s.branch){from=P[s.branch];branch=true}
+  else if(s.g){branch=s.g==="oth";from=branch?at.oth:at.fam} // each group carries on from its own last stop
+  else from=prev;
   let leg=null;
   if(pl&&from&&from!==pl){
    if(s.via&&s.via.m!=="walk")leg={m:s.via.m,t:s.via.t,min:s.via.min,a:from.ll,b:pl.ll,branch};
@@ -234,15 +249,15 @@ function legs(day){
   }else if(s.via&&!pl)leg={m:s.via.m,t:s.via.t,min:s.via.min};
   const num=pl&&pl.k!=="home"&&pl.k!=="hotel"?++n:null;
   const L0=from?(from.k==="home"?"⌂":from.k==="hotel"?"H":(out.find(o=>o.pl===from)||{}).num??""):"";
-  out.push({s,pl,leg,num,L0});
-  if(pl&&!s.branch)prev=pl;
+  out.push({s,pl,leg,num,L0,br:!!s.branch||(branch&&!!pl),away:s.g&&from&&from!==last?from.sh||from.n:""});
+  if(pl){last=pl;if(!s.branch)prev=pl;if(s.g&&s.g!=="oth")at.fam=pl;if(s.g&&s.g!=="fam")at.oth=pl}
  }
  return out;
 }
 function walks(L){
  const runs=[];let run=null;const lab=x=>x.pl.k==="home"?"⌂":x.pl.k==="hotel"?"H":x.num;
  for(const x of L){const g=x.leg;
-  if(g&&g.a&&g.m==="walk"&&!g.branch){
+  if(g&&g.a&&modeOf(g)==="walk"&&!g.branch){
    if(run&&run.pts[run.pts.length-1]===g.a){run.pts.push(g.b);run.labs.push(lab(x))}
    else{run={pts:[g.a,g.b],labs:[x.L0,lab(x)]};runs.push(run)}
    if(x.pl.k==="home"||x.s.k==="booked"||x.s.k==="book")run=null;
@@ -254,18 +269,25 @@ function walks(L){
 
 // ---------- state ----------
 const today=(()=>{const d=new Date();return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`})();
-let cur=D.find(d=>"#"+d.id===location.hash)||D.find(d=>d.date===today)||D[0];
+let view=load("ldn-view",{}); // per day: "sheet", or the plan when unset
+const pick=d=>view[d.id]==="sheet"&&SHEET[d.id]||d;
+let tab=D.find(d=>"#"+d.id===location.hash)||D.find(d=>d.date===today)||D[0]; // the chosen day
+let cur=pick(tab); // the version of it on show
 let sel=null;
 
 // ---------- day tabs ----------
 const daysEl=document.getElementById("days");
 function drawTabs(){
- daysEl.innerHTML=D.map(d=>`<button data-d="${d.id}" aria-pressed="${d===cur}" class="${d.date===today?"today":""}"><b>${esc(d.tab)}</b><span>${esc(d.sub)}</span></button>`).join("");
+ daysEl.innerHTML=D.map(d=>`<button data-d="${d.id}" aria-pressed="${d===tab}" class="${d.date===today?"today":""}"><b>${esc(d.tab)}</b><span>${esc(d.sub)}</span></button>`).join("");
  const ab=daysEl.querySelector('[aria-pressed=true]');if(ab)daysEl.scrollLeft=ab.offsetLeft-daysEl.offsetLeft-(daysEl.clientWidth-ab.offsetWidth)/2;
 }
-function setDay(d){cur=d;sel=null;history.replaceState(null,"","#"+d.id);renderList();drawMap(true)}
+const viewsEl=document.getElementById("views");
+function drawViews(){viewsEl.hidden=!SHEET[tab.id];for(const b of viewsEl.children)b.setAttribute("aria-pressed",(b.dataset.v==="sheet")===!!cur.sheet)}
+viewsEl.addEventListener("click",e=>{const b=e.target.closest("button");if(!b||(b.dataset.v==="sheet")===!!cur.sheet)return;
+ view[tab.id]=b.dataset.v;save("ldn-view",view);cur=pick(tab);sel=null;openLeg=null;renderList();drawMap(true)});
+function setDay(d){tab=d;cur=pick(d);sel=null;history.replaceState(null,"","#"+d.id);renderList();drawMap(true)}
 daysEl.addEventListener("click",e=>{const b=e.target.closest("button");if(b)setDay(D.find(d=>d.id===b.dataset.d))});
-addEventListener("hashchange",()=>{const d=D.find(x=>"#"+x.id===location.hash);if(d&&d!==cur)setDay(d)});
+addEventListener("hashchange",()=>{const d=D.find(x=>"#"+x.id===location.hash);if(d&&d!==tab)setDay(d)});
 
 // ---------- plan list ----------
 const planEl=document.getElementById("plan");
@@ -282,7 +304,7 @@ function legCol(x){
 function stopHTML(L,inIdeas,cols){
  const {s,pl,num}=L;
  const list=ordered(cur),pos=list.findIndex(x=>x.id===s.id),movable=pos>=0&&!inIdeas;
- const cls=pl?.k==="home"?"home":pl?.k==="hotel"?"hotel":!pl?"np":s.branch?"br":"";
+ const cls=pl?.k==="home"?"home":pl?.k==="hotel"?"hotel":!pl?"np":L.br||s.branch?"br":"";
  const chip={booked:'<span class="chip booked">Booked</span>',book:'<span class="chip book">Not booked yet</span>',idea:'<span class="chip idea">Idea</span>'}[s.k]||"";
  const badge=pl?`<button class="num ${cls}" data-focus="${s.id}" aria-label="Show ${esc(pl.n)} on the map">${labOf(pl,num)}</button>`:`<span class="num np">·</span>`;
  const side=inIdeas?`<button class="addbtn" data-add="${s.id}">Add to day</button>`
@@ -290,7 +312,7 @@ function stopHTML(L,inIdeas,cols){
  return `<li class="stop ${done[s.id]&&!inIdeas?"done":""} ${sel===s.id?"sel":""} ${movable?"movable":""}" id="st-${s.id}" data-id="${s.id}"${cols?` style="--in:${cols[0]};--out:${cols[1]}"`:""}>
   ${badge}
   <div class="card">
-   <div class="meta"><span class="time">${esc(s.t)}</span>${s.who?`<span>· ${esc(s.who)}</span>`:""}${chip}</div>
+   <div class="meta">${s.t?`<span class="time">${esc(s.t)}</span>`:"<span>No time set</span>"}${s.g?`<span class="who"><i class="${s.g}"></i>${esc(s.who||WHO[s.g])}</span>`:s.who?`<span>· ${esc(s.who)}</span>`:""}${chip}</div>
    <h3>${esc(s.h)}</h3>
    ${pl?`<a class="place" href="${amPlace(pl)}" target="_blank" rel="noopener">${esc(pl.n)}</a>`:""}
    ${s.d?`<p class="note">${esc(s.d)}</p>`:""}
@@ -313,6 +335,7 @@ function legHTML(L){
  if(mode==="walk")txt=`<b>${fmtMin(g.min)} walk</b> · ${(g.dist/1000).toFixed(1)} km`;
  else if(mode==="tube")txt=t?`<b>Tube ${t.min} min</b> · ${esc(lines)}`:`<b>Tube</b> · ${esc(g.t||"")}`;
  else txt=`<b>Taxi</b> · ${esc(g.t)}`;
+ if(L.away)txt+=` · from ${esc(L.away)}`;
  const md=mode==="walk"?"walking":mode==="taxi"?"driving":"transit";
  const open=openLeg===k,canDir=mode!=="taxi";
  const main=canDir?`<button class="legmain" data-dir="${k}" aria-expanded="${open}">${ICON[mode]}<span>${txt}</span><span class="more">${open?"Hide ▴":"Steps ▾"}</span></button>`
@@ -341,13 +364,13 @@ function initDrag(){
    order[cur.id]=ids;save("ldn-order",order);renderList();drawMap(false)}});
 }
 function renderList(){
- drawTabs();
+ drawTabs();drawViews();
  const day=cur,L=legs(day);
- const total=L.filter(x=>x.leg&&x.leg.m==="walk"&&!x.leg.branch).reduce((a,x)=>a+x.leg.dist,0);
+ const total=L.filter(x=>x.leg&&modeOf(x.leg)==="walk"&&!x.leg.branch).reduce((a,x)=>a+x.leg.dist,0);
  const ideas=(day.ideas||[]).filter(i=>!added[i.id]);
  const w=walks(L),lab=v=>v===""||v==null?"start":v;
  planEl.innerHTML=`<div class="dhead"><h2>${esc(day.title)}</h2><p>${esc(day.lede)}${total>300?` About ${(total/1000).toFixed(1)} km on foot.`:""}</p></div>
- ${order[day.id]?`<p class="reord">You've rearranged this day on this phone (times stay as planned). <button data-reset="1">Back to the plan's order</button></p>`:""}
+ ${order[day.id]?`<p class="reord">You've rearranged this day on this phone (times stay as planned). <button data-reset="1">Back to the ${day.sheet?"sheet":"plan"}'s order</button></p>`:""}
  <ul class="notes">${day.notes.map(([c,t])=>`<li class="${c}">${esc(t)}</li>`).join("")}</ul>
  <ol class="tl">${L.map((x,i)=>legHTML(x)+stopHTML(x,false,[legCol(x),legCol(L[i+1])])).join("")}</ol>
  ${ideas.length?`<div class="ideas"><h3>Ideas for this day</h3><p>Add one and it joins the day, the route and the map.</p><ol class="tl">${ideas.map(i=>stopHTML({s:i,pl:i.p?P[i.p]:null,num:null},true)).join("")}</ol></div>`:""}
@@ -483,7 +506,7 @@ function drawMap(fit){
  const navyPin=dark?"#3b6fb6":"#163b6b";
  for(const k of["home","hotel"]){const pl=P[k];E.pin(pl.ll,{glyph:k==="home"?"⌂":"H",base:true,color:k==="home"?"#15171c":navyPin,label:k==="home"?"Apartment":"Radisson"})}
  for(const x of LG){if(!x.pl||x.pl.k)continue;
-  markers[x.s.id]=E.pin(x.pl.ll,{glyph:x.num,branch:!!x.s.branch,idea:x.s.k==="idea",color:x.s.id===sel?"#ff8a00":x.s.branch?"#7b3fb3":"#c8102e",label:x.pl.sh||x.pl.n,sub:x.s.t,
+  markers[x.s.id]=E.pin(x.pl.ll,{glyph:x.num,branch:x.br,idea:x.s.k==="idea",color:x.s.id===sel?"#ff8a00":x.br?"#7b3fb3":"#c8102e",label:x.pl.sh||x.pl.n,sub:x.s.t||"",
    selected:x.s.id===sel,
    onSelect:()=>{if(sel===x.s.id)return;sel=x.s.id;renderList();drawMap(false);fitSel();document.getElementById("st-"+x.s.id)?.scrollIntoView({behavior:"smooth",block:"center"})}});
  }
