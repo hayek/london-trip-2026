@@ -19,7 +19,7 @@ a{color:var(--navy)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
 header{background:var(--red);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 16px 0}
-.hin{max-width:1240px;margin:0 auto}
+.hin{max-width:1240px;margin:0 auto;display:flow-root}
 header h1{font-size:clamp(28px,6vw,44px);font-weight:800}
 header p{margin:6px 0 0;opacity:.92;font-size:15px}
 .days{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding:14px 0;scrollbar-width:none}
@@ -77,6 +77,7 @@ main{max-width:1240px;margin:0 auto;display:grid}
 .tl{list-style:none;margin:20px 0 0;padding:0}
 .stop{display:grid;grid-template-columns:40px minmax(0,1fr);gap:10px;align-items:start;position:relative}
 .stop::before,.stop::after{content:"";position:absolute;left:19px;width:3px;pointer-events:none}
+.stop+.stop{margin-top:6px}
 .stop::before{top:0;height:8px;background:var(--in,transparent)}
 .stop::after{top:48px;bottom:0;background:var(--out,transparent)}
 .num{position:relative;z-index:1}
